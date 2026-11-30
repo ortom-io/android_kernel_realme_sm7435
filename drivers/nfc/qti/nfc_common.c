@@ -908,8 +908,10 @@ static bool validate_download_gpio(struct nfc_dev *nfc_dev, enum chip_types chip
 		status = gpio_is_valid(nfc_gpio->dwl_req);
 	} else if (chip_type == CHIP_SN220) {
 		/* gpio should not be configured for SN220 */
-		set_valid_gpio(nfc_gpio->dwl_req, 0);
-		gpio_free(nfc_gpio->dwl_req);
+		if (gpio_is_valid(nfc_gpio->dwl_req)) {
+			set_valid_gpio(nfc_gpio->dwl_req, 0);
+			gpio_free(nfc_gpio->dwl_req);
+		}
 		nfc_gpio->dwl_req = -EINVAL;
 		status = true;
 	}
