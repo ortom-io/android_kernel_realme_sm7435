@@ -17,6 +17,7 @@
 #include <linux/leds.h>
 #include <linux/slab.h>
 #include <linux/mm.h>
+#include <linux/kernfs.h>
 #include "leds.h"
 
 /*
@@ -154,6 +155,41 @@ ssize_t led_trigger_read(struct file *filp, struct kobject *kobj,
 }
 EXPORT_SYMBOL_GPL(led_trigger_read);
 
+#ifdef CONFIG_SYSFS
+static bool led_trigger_has_conflict_attrs(struct device *dev,
+					   const struct attribute_group **groups)
+{
+	const struct attribute_group *grp;
+	struct kernfs_node *kn;
+	int i, j;
+
+	if (!groups || !dev || !dev->kobj.sd)
+		return false;
+
+	for (i = 0; groups[i]; i++) {
+		grp = groups[i];
+		if (!grp->attrs)
+			continue;
+		for (j = 0; grp->attrs[j]; j++) {
+			kn = kernfs_find_and_get(dev->kobj.sd,
+						 grp->attrs[j]->name);
+			if (kn) {
+				kernfs_put(kn);
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+#else
+static inline bool led_trigger_has_conflict_attrs(struct device *dev,
+						  const struct attribute_group **groups)
+{
+	return false;
+}
+#endif
+
 /* Caller must ensure led_cdev->trigger_lock held */
 int led_trigger_set(struct led_classdev *led_cdev, struct led_trigger *trig)
 {
@@ -186,6 +222,11 @@ int led_trigger_set(struct led_classdev *led_cdev, struct led_trigger *trig)
 		led_set_brightness(led_cdev, LED_OFF);
 	}
 	if (trig) {
+		if (led_trigger_has_conflict_attrs(led_cdev->dev, trig->groups)) {
+			kfree(event);
+			return -EEXIST;
+		}
+
 		write_lock_irqsave(&trig->leddev_list_lock, flags);
 		list_add_tail(&led_cdev->trig_list, &trig->led_cdevs);
 		write_unlock_irqrestore(&trig->leddev_list_lock, flags);
